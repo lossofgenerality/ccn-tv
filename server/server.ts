@@ -1,0 +1,400 @@
+import { registerOpentelemetryTracing } from '@server/lib/opentelemetry/tracing.js'
+await registerOpentelemetryTracing()
+
+process.title = 'peertube'
+
+// ----------- Core checker -----------
+import { checkFFmpeg, checkMissedConfig, checkNodeVersion } from './core/initializers/checker-before-init.js'
+
+// Do not use barrels because we don't want to load all modules here (we need to initialize database first)
+import { initI18n, useI18n } from '@server/helpers/i18n.js'
+import { createLogger } from './core/helpers/logger.js'
+import { CONFIG } from './core/initializers/config.js'
+import { API_VERSION, WEBSERVER, loadLanguages } from './core/initializers/constants.js'
+
+const logger = createLogger()
+
+const missed = checkMissedConfig()
+if (missed.length !== 0) {
+  logger.error('Your configuration files miss keys: ' + missed)
+  process.exit(-1)
+}
+
+checkFFmpeg(CONFIG)
+  .catch(err => {
+    logger.error('Error in ffmpeg check.', { err })
+    process.exit(-1)
+  })
+
+try {
+  checkNodeVersion()
+} catch (err) {
+  logger.error('Error in NodeJS check.', { err })
+  process.exit(-1)
+}
+
+import { checkActivityPubUrls, checkConfig, checkFFmpegVersion } from './core/initializers/checker-after-init.js'
+
+try {
+  checkConfig()
+} catch (err) {
+  logger.error('Config error.', { err })
+  process.exit(-1)
+}
+
+// ----------- Database -----------
+
+// Initialize database and models
+import { checkDatabaseConnectionOrDie, initDatabaseModels } from './core/initializers/database.js'
+checkDatabaseConnectionOrDie()
+
+import { migrate } from './core/initializers/migrator.js'
+migrate()
+  .then(() => initDatabaseModels(false))
+  .then(() => startApplication())
+  .catch(err => {
+    logger.error('Cannot start application.', { err })
+    process.exit(-1)
+  })
+
+// ----------- Initialize -----------
+Promise.all([
+  initI18n(),
+  loadLanguages()
+]).catch(err => logger.error('Cannot load i18n/languages', { err }))
+
+// Express configuration
+import { program as cli } from 'commander'
+import cookieParser from 'cookie-parser'
+import cors from 'cors'
+import express from 'express'
+import { frameguard, xContentTypeOptions } from 'helmet'
+import anonymize from 'ip-anonymize'
+import morgan, { token } from 'morgan'
+
+const app = express().disable('x-powered-by')
+
+// Trust our proxy (IP forwarding...)
+app.set('trust proxy', CONFIG.TRUST_PROXY)
+
+// Tag every logger call made while handling a request with a request id, first so every other middleware benefits from it
+import { requestLoggerContext } from './core/middlewares/logger-context.js'
+app.use(requestLoggerContext)
+
+app.use((_req, res, next) => {
+  // OpenTelemetry
+  res.locals.requestStart = Date.now()
+
+  if (CONFIG.SECURITY.POWERED_BY_HEADER.ENABLED === true) {
+    res.setHeader('x-powered-by', 'PeerTube')
+  }
+
+  return next()
+})
+
+app.use(useI18n)
+
+// Security middleware
+import { baseCSP } from './core/middlewares/csp.js'
+
+if (CONFIG.CSP.ENABLED) {
+  app.use(baseCSP)
+}
+
+app.use(xContentTypeOptions())
+
+if (CONFIG.SECURITY.FRAMEGUARD.ENABLED) {
+  app.use(frameguard({
+    action: 'deny' // we only allow it for /videos/embed, see server/controllers/client.ts
+  }))
+}
+
+// ----------- PeerTube modules -----------
+import { HttpStatusCode } from '@peertube/peertube-models'
+import { isTestOrDevInstance } from '@peertube/peertube-node-utils'
+import { OpenTelemetryMetrics } from '@server/lib/opentelemetry/metrics.js'
+import { RemoveExpiredUserExportsScheduler } from '@server/lib/schedulers/remove-expired-user-exports-scheduler.js'
+import { UpdateTokenSessionScheduler } from '@server/lib/schedulers/update-token-session-scheduler.js'
+import { VideoChannelSyncLatestScheduler } from '@server/lib/schedulers/video-channel-sync-latest-scheduler.js'
+import { ServerConfigManager } from '@server/lib/server-config-manager.js'
+import { VideoStatsManager } from '@server/lib/stats/video-stats-manager.js'
+import { ApplicationModel } from '@server/models/application/application.js'
+import {
+  activityPubRouter,
+  apiRouter,
+  clientsRouter,
+  createWebsocketTrackerServer,
+  downloadRouter,
+  feedsRouter,
+  lazyStaticRouter,
+  miscRouter,
+  objectStorageProxyRouter,
+  pluginsRouter,
+  servicesRouter,
+  sitemapRouter,
+  staticRouter,
+  trackerRouter,
+  wellKnownRouter
+} from './core/controllers/index.js'
+import { isHTTPSignatureDigestValid } from './core/helpers/peertube-crypto.js'
+import { installApplication } from './core/initializers/installer.js'
+import { Emailer } from './core/lib/emailer.js'
+import { updateStreamingPlaylistsInfohashesIfNeeded } from './core/lib/hls.js'
+import { JobQueue } from './core/lib/job-queue/index.js'
+import { LiveManager } from './core/lib/live/index.js'
+import { PeerTubeSocket } from './core/lib/peertube-socket.js'
+import { Hooks } from './core/lib/plugins/hooks.js'
+import { PluginManager } from './core/lib/plugins/plugin-manager.js'
+import { Redis } from './core/lib/redis.js'
+import { ActorFollowScheduler } from './core/lib/schedulers/actor-follow-scheduler.js'
+import { AutoFollowIndexInstances } from './core/lib/schedulers/auto-follow-index-instances.js'
+import { BlocklistSubscriptionsScheduler } from './core/lib/schedulers/blocklist-subscriptions-scheduler.js'
+import { GeoIPUpdateScheduler } from './core/lib/schedulers/geo-ip-update-scheduler.js'
+import { ManualMigrationScriptsScheduler } from './core/lib/schedulers/manual-migration-scripts-scheduler.js'
+import { PeerTubeVersionCheckScheduler } from './core/lib/schedulers/peertube-version-check-scheduler.js'
+import { PluginsCheckScheduler } from './core/lib/schedulers/plugins-check-scheduler.js'
+import { RemoveDanglingResumableUploadsScheduler } from './core/lib/schedulers/remove-dangling-resumable-uploads-scheduler.js'
+import { RemoveOldHistoryScheduler } from './core/lib/schedulers/remove-old-history-scheduler.js'
+import { RemoveOldStatsScheduler } from './core/lib/schedulers/remove-old-stats-scheduler.js'
+import { RemoveOldUserLoginDevicesScheduler } from './core/lib/schedulers/remove-old-user-login-devices-scheduler.js'
+import { RunnerJobWatchDogScheduler } from './core/lib/schedulers/runner-job-watch-dog-scheduler.js'
+import { UpdateVideosScheduler } from './core/lib/schedulers/update-videos-scheduler.js'
+import { VideoStatsBufferScheduler } from './core/lib/schedulers/video-stats-buffer-scheduler.js'
+import { VideosRedundancyScheduler } from './core/lib/schedulers/videos-redundancy-scheduler.js'
+import { WatchedWordsSubscriptionsScheduler } from './core/lib/schedulers/watched-words-subscriptions-scheduler.js'
+import { YoutubeDlUpdateScheduler } from './core/lib/schedulers/youtube-dl-update-scheduler.js'
+import { registerGracefulShutdown } from './core/lib/shutdown.js'
+import { advertiseDoNotTrack } from './core/middlewares/dnt.js'
+import { apiFailMiddleware } from './core/middlewares/error.js'
+
+// ----------- Command line -----------
+
+cli
+  .option('--no-client', 'Start PeerTube without client interface')
+  .option('--no-plugins', 'Start PeerTube without plugins/themes enabled')
+  .option('--benchmark-startup', 'Automatically stop server when initialized')
+  .parse(process.argv)
+
+// ----------- App -----------
+
+// Enable CORS for develop
+if (isTestOrDevInstance()) {
+  app.use(cors({
+    origin: '*',
+    exposedHeaders: [ 'Retry-After', 'X-Request-Id' ]
+  }))
+}
+
+// HTTP logging
+if (CONFIG.LOG.LOG_HTTP_REQUESTS) {
+  token('remote-addr', (req: express.Request) => {
+    if (CONFIG.LOG.ANONYMIZE_IP === true || req.get('DNT') === '1') {
+      return anonymize(req.ip, 16, 16)
+    }
+
+    return req.ip
+  })
+
+  app.use(morgan('combined', {
+    stream: {
+      write: (str: string) => logger.info(str.trim(), { tags: [ 'http' ] })
+    },
+    skip: req => CONFIG.LOG.LOG_PING_REQUESTS === false && req.originalUrl === '/api/v1/ping'
+  }))
+}
+
+// Add .fail() helper to response
+app.use(apiFailMiddleware)
+
+// For body requests
+app.use(express.urlencoded({ extended: false }))
+app.use(express.json({
+  type: [ 'application/json', 'application/*+json' ],
+  limit: '500kb',
+  verify: (req: express.Request, res: express.Response, buf: Buffer) => {
+    const valid = isHTTPSignatureDigestValid(buf, req)
+
+    if (valid !== true) {
+      const err: Error & { status?: number } = new Error('Invalid digest')
+      err.status = HttpStatusCode.FORBIDDEN_403
+
+      throw err
+    }
+
+    if (req.originalUrl.startsWith('/plugins/')) {
+      req.rawBody = buf
+    }
+  }
+}))
+
+// W3C DNT Tracking Status
+app.use(advertiseDoNotTrack)
+
+// ----------- Open Telemetry -----------
+
+OpenTelemetryMetrics.Instance.init(app)
+
+// ----------- Views, routes and static files -----------
+
+app.use('/api/' + API_VERSION, apiRouter)
+
+// Services (oembed...)
+app.use('/services', servicesRouter)
+
+if (CONFIG.FEDERATION.ENABLED) {
+  app.use('/', activityPubRouter)
+}
+
+app.use('/', feedsRouter)
+app.use('/', trackerRouter)
+app.use('/', sitemapRouter)
+
+// Static files
+app.use('/', staticRouter)
+app.use('/', wellKnownRouter)
+app.use('/', miscRouter)
+app.use('/', downloadRouter)
+app.use('/', lazyStaticRouter)
+app.use('/', objectStorageProxyRouter)
+
+// Cookies for plugins and HTML
+app.use(cookieParser())
+
+// Plugins & themes
+app.use('/', pluginsRouter)
+
+// Client files, last valid routes!
+const cliOptions = cli.opts<{ client: boolean, plugins: boolean }>()
+if (cliOptions.client) app.use('/', clientsRouter)
+
+// ----------- Errors -----------
+
+// Catch unmatched routes
+app.use((_req, res: express.Response) => {
+  res.status(HttpStatusCode.NOT_FOUND_404).end()
+})
+
+// Catch thrown errors
+app.use((err, req, res: express.Response, _next) => {
+  // Handling Sequelize error traces
+  const sql = err?.parent ? err.parent.sql : undefined
+
+  // Help us to debug SequelizeConnectionAcquireTimeoutError errors
+  const activeRequests = err?.name === 'SequelizeConnectionAcquireTimeoutError' && typeof (process as any)._getActiveRequests === 'function'
+    ? (process as any)._getActiveRequests()
+    : undefined
+
+  // Remove too big metadata and alter original error to keep type
+  err.body = undefined
+
+  logger.error('Error in controller.', { err, sql, activeRequests, url: req.originalUrl })
+
+  return res.fail({
+    status: err.status || HttpStatusCode.INTERNAL_SERVER_ERROR_500,
+    message: err.message,
+    type: err.name
+  })
+})
+
+const { server, trackerServer } = createWebsocketTrackerServer(app)
+
+server.requestTimeout = CONFIG.HTTP_TIMEOUTS.REQUEST
+
+// Register it before the application is started so the process can always be stopped, even during a long migration
+registerGracefulShutdown(server)
+
+// ----------- Run -----------
+
+async function startApplication () {
+  const port = CONFIG.LISTEN.PORT
+  const hostname = CONFIG.LISTEN.HOSTNAME
+
+  await installApplication()
+
+  // Check activity pub urls are valid
+  checkActivityPubUrls()
+    .catch(err => {
+      logger.error('Error in ActivityPub URLs checker.', { err })
+      process.exit(-1)
+    })
+
+  checkFFmpegVersion()
+    .catch(err => logger.error('Cannot check ffmpeg version', { err }))
+
+  Redis.Instance.init()
+  Emailer.Instance.init()
+  JobQueue.Instance.init()
+
+  await Promise.all([
+    Emailer.Instance.checkConnection(),
+    ServerConfigManager.Instance.init()
+  ])
+
+  // Enable Schedulers
+  ActorFollowScheduler.Instance.enable()
+  UpdateVideosScheduler.Instance.enable()
+  YoutubeDlUpdateScheduler.Instance.enable()
+  VideosRedundancyScheduler.Instance.enable()
+  RemoveOldHistoryScheduler.Instance.enable()
+  RemoveOldStatsScheduler.Instance.enable()
+  PluginsCheckScheduler.Instance.enable()
+  PeerTubeVersionCheckScheduler.Instance.enable()
+  AutoFollowIndexInstances.Instance.enable()
+  BlocklistSubscriptionsScheduler.Instance.enable()
+  WatchedWordsSubscriptionsScheduler.Instance.enable()
+  RemoveDanglingResumableUploadsScheduler.Instance.enable()
+  VideoChannelSyncLatestScheduler.Instance.enable()
+  VideoStatsBufferScheduler.Instance.enable()
+  GeoIPUpdateScheduler.Instance.enable()
+  RunnerJobWatchDogScheduler.Instance.enable()
+  RemoveExpiredUserExportsScheduler.Instance.enable()
+  UpdateTokenSessionScheduler.Instance.enable()
+  RemoveOldUserLoginDevicesScheduler.Instance.enable()
+  ManualMigrationScriptsScheduler.Instance.enable()
+
+  OpenTelemetryMetrics.Instance.registerMetrics({ trackerServer })
+
+  PluginManager.Instance.init(server)
+  // Before PeerTubeSocket init
+  PluginManager.Instance.registerWebSocketRouter()
+
+  PeerTubeSocket.Instance.init(server)
+  VideoStatsManager.Instance.init()
+
+  updateStreamingPlaylistsInfohashesIfNeeded()
+    .catch(err => logger.error('Cannot update streaming playlist infohashes.', { err }))
+
+  LiveManager.Instance.init()
+  if (CONFIG.LIVE.ENABLED) await LiveManager.Instance.run()
+
+  // Make server listening
+  server.listen(port, hostname, async () => {
+    if (cliOptions.plugins) {
+      try {
+        await PluginManager.Instance.removeUnsecurePluginsIfNeededBeforeRegistration()
+
+        await PluginManager.Instance.rebuildNativePluginsIfNeeded()
+
+        await PluginManager.Instance.registerPluginsAndThemes()
+      } catch (err) {
+        logger.error('Cannot register plugins and themes.', { err })
+      }
+    }
+
+    ApplicationModel.updateNodeVersionsOrConfig()
+      .catch(err => logger.error('Cannot update node versions.', { err }))
+
+    JobQueue.Instance.start()
+      .catch(err => {
+        logger.error('Cannot start job queue.', { err })
+        process.exit(-1)
+      })
+
+    logger.info('HTTP server listening on %s:%d', hostname, port)
+    logger.info('Web server: %s', WEBSERVER.URL)
+
+    Hooks.runAction('action:application.listening')
+
+    if (cliOptions['benchmarkStartup']) process.exit(0)
+  })
+}
