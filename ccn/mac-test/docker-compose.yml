@@ -1,0 +1,44 @@
+# CCN TV · PeerTube test instance on the owner's Mac (tests only)
+# Updated 27 November 2026, 22:10 UTC.
+#
+# Adapted from PeerTube's support/docker/production/docker-compose.yml:
+# no nginx, certbot or postfix; PeerTube answers directly on port 9000 (HTTP)
+# and takes live streams on port 1935 (RTMP). Not suitable for production.
+#
+# Started by ccn-tv-start.sh, which sets CCN_TV_HOME (default ~/.ccn-tv)
+# and writes the private settings file $CCN_TV_HOME/env. No secret is kept here.
+#
+# © Computational Classnotes · CC BY-NC-SA 4.0 (this file's CCN changes);
+# PeerTube itself is under the GNU AGPL v3 (see LICENSE at the repository root).
+
+name: ccn-tv
+
+services:
+  peertube:
+    image: chocobozzz/peertube:v8.3.2
+    env_file:
+      - ${CCN_TV_HOME:?set CCN_TV_HOME}/env
+    ports:
+      - "9000:9000"   # web pages, API and HLS playback (HTTP)
+      - "1935:1935"   # live streams in (RTMP)
+    volumes:
+      - ${CCN_TV_HOME}/docker-volume/data:/data
+      - ${CCN_TV_HOME}/docker-volume/config:/config
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    env_file:
+      - ${CCN_TV_HOME}/env
+    volumes:
+      - ${CCN_TV_HOME}/docker-volume/db:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    volumes:
+      - ${CCN_TV_HOME}/docker-volume/redis:/data
+    restart: unless-stopped
