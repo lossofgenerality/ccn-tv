@@ -1,7 +1,9 @@
 // End-to-end test of the CCN TV Authoring Desk against mock_peertube.py, in headless Chrome.
 import puppeteer from 'puppeteer-core'
 
+import { readFileSync } from 'node:fs'
 const BASE = process.argv[2]
+const BUILD = readFileSync(new URL('../authoring-desk/desk-config.js', import.meta.url), 'utf8').match(/APP_BUILD = '([^']+)'/)[1]
 const results = []
 const ok = (name, cond, extra = '') => { results.push([ cond ? 'PASS' : 'FAIL', name, extra ]); }
 
@@ -19,7 +21,7 @@ page.on('dialog', d => d.accept())
 await page.goto(BASE + '/desk', { waitUntil: 'networkidle0' })
 ok('redirect /desk → /desk/', page.url().endsWith('/desk/'))
 ok('sign-in shown first', await page.$eval('#view-sign-in', e => !e.hidden))
-ok('build number in footer', (await page.$eval('#build', e => e.textContent)) === '2026.11.28-0700')
+ok('build number in footer', (await page.$eval('#build', e => e.textContent)) === BUILD)
 
 // A wrong password is refused politely.
 await page.type('input[name=username]', 'root')
