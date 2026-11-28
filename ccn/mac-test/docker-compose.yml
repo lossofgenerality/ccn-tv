@@ -1,9 +1,11 @@
 # CCN TV · PeerTube test instance on the owner's Mac (tests only)
-# Updated 27 November 2026, 22:10 UTC.
+# Updated 28 November 2026, 05:45 UTC.
 #
 # Adapted from PeerTube's support/docker/production/docker-compose.yml:
-# no nginx, certbot or postfix; PeerTube answers directly on port 9000 (HTTP)
-# and takes live streams on port 1935 (RTMP). Not suitable for production.
+# no nginx, certbot or postfix. PeerTube listens on port 9000 (HTTP) on the Mac
+# itself only; Caddy, shared with CCN Voices, serves it to the world over HTTPS
+# as tv.compclassnotes.com (see ccn-tv-to-https.sh). Live streams come in on
+# port 1935 (RTMP). Not suitable for production.
 #
 # Started by ccn-tv-start.sh, which sets CCN_TV_HOME (default ~/.ccn-tv)
 # and writes the private settings file $CCN_TV_HOME/env. No secret is kept here.
@@ -19,7 +21,7 @@ services:
     env_file:
       - ${CCN_TV_HOME:?set CCN_TV_HOME}/env
     ports:
-      - "9000:9000"   # web pages, API and HLS playback (HTTP)
+      - "127.0.0.1:9000:9000"   # web pages, API and HLS playback, for Caddy only
       - "1935:1935"   # live streams in (RTMP)
     volumes:
       - ${CCN_TV_HOME}/docker-volume/data:/data

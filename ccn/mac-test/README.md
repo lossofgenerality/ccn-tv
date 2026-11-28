@@ -1,6 +1,6 @@
 # CCN TV · PeerTube test instance on the owner's Mac
 
-*Updated 27 November 2026, 22:15 UTC. For tests only, never for production.*
+*Updated 28 November 2026, 05:50 UTC. For tests only, never for production.*
 
 1. **What it is.** PeerTube v8.3.2, the copy of upstream kept at the root of GitHub ccn-tv, run on the owner's Mac in Docker Desktop. It uses the official images (`chocobozzz/peertube:v8.3.2`, `postgres:17-alpine`, `redis:8-alpine`), which run natively on Apple silicon, and is reached on the fibre's static IP, 78.135.132.2.
 
@@ -43,6 +43,13 @@
    7.5. **The way on, after the tests:** a name such as a subdomain of compclassnotes.com, HTTPS through Caddy (as for CCN Voices) or PeerTube's own nginx, and email.
 
 8. **Licence.** PeerTube is © Framasoft and its contributors, under the GNU AGPL v3 (`LICENSE` at the repository root). Anyone who uses a modified PeerTube over a network must be offered its source. The CCN files in this folder are under CC BY-NC-SA 4.0.
+
+9. **Moving to https://tv.compclassnotes.com** (28 November 2026). Wayne added the name (an A record to 78.135.132.2). Run `bash ccn/mac-test/ccn-tv-to-https.sh` once.
+   9.1. It keeps a copy of the settings (`~/.ccn-tv/env.before-https`).
+   9.2. It sets PeerTube's address to the name, on port 443 with HTTPS, and live streams to `rtmp://tv.compclassnotes.com:1935/live`.
+   9.3. It writes `~/.ccn-caddy/ccn-tv.caddy`, the site that CCN Voices' Caddy imports, so that one Caddy serves both sites on ports 80 and 443.
+   9.4. It restarts PeerTube on 127.0.0.1:9000 only, and runs PeerTube's own `update-host`.
+   9.5. Then restart CCN Voices once: its Caddy takes the new site and fetches the certificate. After that, the router rule for TCP 9000 is no longer needed.
 
 ---
 © Computational Classnotes · CC BY-NC-SA 4.0
