@@ -1,6 +1,6 @@
 # CCN TV · PeerTube test instance on the owner's Mac
 
-*Updated 28 November 2026, 05:50 UTC. For tests only, never for production.*
+*Updated 28 November 2026, 06:37 UTC. For tests only, never for production.*
 
 1. **What it is.** PeerTube v8.3.2, the copy of upstream kept at the root of GitHub ccn-tv, run on the owner's Mac in Docker Desktop. It uses the official images (`chocobozzz/peertube:v8.3.2`, `postgres:17-alpine`, `redis:8-alpine`), which run natively on Apple silicon, and is reached on the fibre's static IP, 78.135.132.2.
 
@@ -50,6 +50,17 @@
    9.3. It writes `~/.ccn-caddy/ccn-tv.caddy`, the site that CCN Voices' Caddy imports, so that one Caddy serves both sites on ports 80 and 443.
    9.4. It restarts PeerTube on 127.0.0.1:9000 only, and runs PeerTube's own `update-host`.
    9.5. Then restart CCN Voices once: its Caddy takes the new site and fetches the certificate. After that, the router rule for TCP 9000 is no longer needed.
+
+10. **The CCN TV Authoring Desk** (28 November 2026), at https://tv.compclassnotes.com/desk/ (`ccn/authoring-desk/README.md`). After step 9, run once, and again after each update of the Desk:
+
+    ```
+    bash ccn/mac-test/ccn-tv-desk-install.sh
+    ```
+
+    10.1. It copies the Desk into `~/.ccn-tv/desk`, off the external drive, replacing older files and deleting none.
+    10.2. It rewrites `~/.ccn-caddy/ccn-tv.caddy` with a `/desk/` rule beside PeerTube's, through `ccn-tv-caddy-site.sh`, which `ccn-tv-to-https.sh` now uses too, so that the rule is never lost.
+    10.3. It checks the site file with Caddy, if Caddy is on the PATH.
+    10.4. Then restart CCN Voices once, so that its Caddy takes the new site. PeerTube itself is not touched.
 
 ---
 © Computational Classnotes · CC BY-NC-SA 4.0

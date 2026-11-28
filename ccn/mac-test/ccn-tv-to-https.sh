@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CCN TV · move the test instance from http://78.135.132.2:9000 to
 # https://tv.compclassnotes.com, served by the Caddy that CCN Voices runs.
-# Updated 28 November 2026, 05:45 UTC. Run once, on the owner's Mac:
+# Updated 28 November 2026, 06:37 UTC. Run once, on the owner's Mac:
 #
 #   bash ccn-tv-to-https.sh [name]          name: default tv.compclassnotes.com
 #
@@ -55,15 +55,10 @@ set_line PEERTUBE_TRUST_PROXY '["loopback", "uniquelocal"]'
 say "PeerTube's address set to https://$NAME/"
 
 # 3. The site for Caddy. CCN Voices' Caddyfile imports ~/.ccn-caddy/*.caddy.
-mkdir -p "$CADDY_SITES"
-cat > "$CADDY_SITES/ccn-tv.caddy" <<EOF
-# CCN TV (PeerTube) behind Caddy · written by ccn-tv-to-https.sh, $(date -u '+%Y-%m-%d %H:%M UTC')
-# © Computational Classnotes · CC BY-NC-SA 4.0
-$NAME {
-	header -Server
-	reverse_proxy 127.0.0.1:9000
-}
-EOF
+#    Written by ccn-tv-caddy-site.sh, which also keeps the Authoring Desk's /desk/ rule if the Desk is installed.
+# shellcheck source=ccn-tv-caddy-site.sh
+source "$HERE/ccn-tv-caddy-site.sh"
+write_ccn_tv_site "$NAME"
 say "Caddy site written: $CADDY_SITES/ccn-tv.caddy"
 
 # 4. Restart PeerTube with the new settings, then rewrite the stored addresses.

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CCN TV Authoring Desk</title>
+  <link rel="icon" href="ccn-tv-creature.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="desk.css">
+  <!-- © Computational Classnotes · CC BY-NC-SA 4.0 -->
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="./" title="The library">
+      <img src="ccn-tv-creature.svg" alt="" width="40" height="40">
+      <span><b>CCN TV</b> Authoring Desk</span>
+    </a>
+    <nav id="nav" hidden>
+      <button type="button" id="nav-library" class="link">Library</button>
+      <button type="button" id="nav-log" class="link">Change log</button>
+      <span id="who" class="who"></span>
+      <button type="button" id="sign-out" class="link">Sign out</button>
+    </nav>
+  </header>
+
+  <main>
+    <div id="notice" class="notice" role="status" hidden></div>
+
+    <!-- 1. Signing in -->
+    <section id="view-sign-in" class="view card narrow" hidden>
+      <h1>Sign in</h1>
+      <p>Sign in with your own CCN TV account. Your password goes only to CCN TV, and the key it returns is forgotten when this tab is closed.</p>
+      <form id="sign-in-form" autocomplete="on">
+        <label>Username <input name="username" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <label id="otp-row" hidden>Two-factor code <input name="otp" inputmode="numeric" autocomplete="one-time-code"></label>
+        <button type="submit" class="primary">Sign in</button>
+      </form>
+    </section>
+
+    <!-- 2. The library -->
+    <section id="view-library" class="view" hidden>
+      <div class="heading-row">
+        <h1>Your videos</h1>
+        <label class="inline">Channel <select id="filter-channel"><option value="">All</option></select></label>
+      </div>
+      <table class="library">
+        <thead><tr><th></th><th>Title</th><th>Channel</th><th>Privacy</th><th>Length</th><th>Still to do</th><th></th></tr></thead>
+        <tbody id="library-rows"></tbody>
+      </table>
+      <p id="library-empty" hidden>No videos yet. Upload one on CCN TV first; the Desk works only on videos already there.</p>
+    </section>
+
+    <!-- 3. The editor -->
+    <section id="view-editor" class="view" hidden>
+      <div class="heading-row">
+        <h1 id="editor-title"></h1>
+        <a id="editor-watch" class="link" target="_blank" rel="noopener">Watch on CCN TV ↗</a>
+      </div>
+
+      <div class="editor">
+        <div class="column">
+          <div class="card">
+            <video id="player" controls playsinline></video>
+            <div id="waveform" class="waveform"></div>
+            <div id="wave-note" class="small muted"></div>
+            <div class="row">
+              <button type="button" id="add-chapter">＋ Chapter at the playhead</button>
+              <button type="button" id="take-frame">Use this frame as the thumbnail</button>
+              <span id="playhead" class="mono"></span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Chapters</h2>
+            <p class="small muted">Each chapter starts at a whole second. Drag a marker on the sound wave, or type the time (h:mm:ss or m:ss).</p>
+            <ol id="chapter-list" class="chapters"></ol>
+            <p id="chapters-empty" class="small muted">No chapters yet.</p>
+          </div>
+
+          <div class="card">
+            <h2>Thumbnail</h2>
+            <div class="thumbs">
+              <figure><img id="thumb-current" alt="The thumbnail now on CCN TV"><figcaption>Now on CCN TV</figcaption></figure>
+              <figure id="thumb-new-fig" hidden><img id="thumb-new" alt="The new thumbnail"><figcaption>New <button type="button" id="thumb-undo" class="link">keep the old one</button></figcaption></figure>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Captions</h2>
+            <ul id="caption-list" class="plain"></ul>
+            <p class="small muted">Generating and correcting captions comes in stage 2.</p>
+          </div>
+        </div>
+
+        <div class="column">
+          <form id="particulars" class="card" novalidate>
+            <h2>Particulars</h2>
+            <label>Title <input name="name" maxlength="120" required></label>
+            <label>Description <span class="small muted">(Markdown)</span>
+              <textarea name="description" rows="10" maxlength="10000"></textarea>
+            </label>
+            <div class="preview-label small muted">Preview</div>
+            <div id="description-preview" class="preview"></div>
+            <label>Tags <span class="small muted">(up to five, separated by commas)</span> <input name="tags"></label>
+            <div class="grid2">
+              <label>Channel <select name="channelId"></select></label>
+              <label>Privacy <select name="privacy"></select></label>
+              <label>Category <select name="category"></select></label>
+              <label>Language <select name="language"></select></label>
+              <label class="wide">Licence <select name="licence"></select></label>
+            </div>
+            <button type="button" id="ccn-defaults">Apply CCN's licence and credits</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="savebar">
+        <span id="change-count" class="muted">No changes.</span>
+        <button type="button" id="discard">Discard changes</button>
+        <button type="button" id="review" class="primary" disabled>Review…</button>
+      </div>
+    </section>
+
+    <!-- 4. The change log -->
+    <section id="view-log" class="view" hidden>
+      <div class="heading-row">
+        <h1>Change log</h1>
+        <button type="button" id="log-download">Download as Markdown</button>
+      </div>
+      <p class="small muted">Every save made from this browser, newest first. The log is kept in this browser only; download it to keep it on the drive.</p>
+      <ol id="log-list" class="log" reversed></ol>
+    </section>
+  </main>
+
+  <dialog id="review-dialog">
+    <form method="dialog">
+      <h2>Review the changes</h2>
+      <p class="small">On the left, what CCN TV holds now; on the right, what will replace it.</p>
+      <div id="review-public" class="warning" hidden>
+        This video will become <b>public</b>. People seen or heard in it are personal data: make sure each has agreed to be shown before you save.
+      </div>
+      <table class="diff"><thead><tr><th>Field</th><th>Now</th><th>After saving</th></tr></thead><tbody id="review-rows"></tbody></table>
+      <div class="row end">
+        <button value="cancel">Go back</button>
+        <button value="save" id="confirm-save" class="primary">Save to CCN TV</button>
+      </div>
+    </form>
+  </dialog>
+
+  <footer class="foot small muted">
+    <span>Build <span id="build"></span></span> ·
+    <span>Built with PeerTube's API, hls.js, wavesurfer.js and markdown-it; source in GitHub ccn-tv, <code>ccn/authoring-desk/</code></span> ·
+    <span>© Computational Classnotes · CC BY-NC-SA 4.0</span>
+  </footer>
+
+  <script src="vendor/markdown-it.min.js"></script>
+  <script type="module" src="desk.js"></script>
+</body>
+</html>
