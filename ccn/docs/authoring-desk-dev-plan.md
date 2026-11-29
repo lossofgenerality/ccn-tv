@@ -99,7 +99,7 @@ AI System Programming Laboratory
 
 ## 9. Decisions waiting for the owner
 
-1. **The credits:** the contexts give Lucval; Editors Dara, Lucia; FreeFormer; Kirari-chan. The owner's own record also names Zil (Oversight Directorate; Editor). Which is current?
+1. **The credits:** the contexts give Lucval; Editors Dara, Lucia; FreeFormer; Kirari-chan. Which is current?
 2. **The name:** "CCN TV Authoring Desk", or another.
 3. **Who authors:** the owner alone, or accounts for Lucia, Wayne and Hassan.
 4. **Switching on** transcription (stage 2) and the studio (stage 3).
